@@ -6,16 +6,21 @@
 
 一个包、一个 Cordis 插件入口、一个 client bundle。安装和升级时只需管理这一项。
 
+> **⚠️ 2026-11-28 状态：会话详情侧边栏套件已整体停用。** 按用户要求，`Session Panel`、
+> `CS Panel Hider`、`Default Sidebar Tab` 三个模块已在 client / host 两侧全部取消加载，
+> 插件当前**仅保留 Context Adapter**（合标签 / 去广告 / 接账本数据）。下文关于这三个模块
+> 的说明与「四模块」表述均为历史记录，不再反映实际运行时行为。
+
 [功能概览](#功能) · [安装](#安装) · [配置](#配置) · [架构](#架构) · [验证与排障](#验证与排障)
 
 ## 功能
 
 | 模块 | 能力 | 依赖与作用范围 |
 |---|---|---|
-| **Context Adapter** | 合并重复的「上下文」标签；用压缩账本卡片替换 dsh-context 的赞助位；将 billion 的 Token 账本接入 dsh-context 统计 | 需要 dsh-context 和 billion-context |
-| **Session Panel** | 在 DSH 原生右侧栏提供会话详情：环境、上下文构成、会话统计、Token 用量、子智能体 | 使用 DSH 原生服务 |
-| **CS Panel Hider** | 隐藏 dsh-claude-style 自带的详情栏、顶部开关及其布局标记 | 仅在安装 dsh-claude-style 时有对应效果 |
-| **Default Sidebar Tab** | 用户打开右侧栏且原生生成 guide 开始页时，将其替换为指定 tab；默认目标为会话详情 | 默认目标由本包的 Session Panel 注册 |
+| **Context Adapter**（启用中） | 合并重复的「上下文」标签；用压缩账本卡片替换 dsh-context 的赞助位；将 billion 的 Token 账本接入 dsh-context 统计 | 需要 dsh-context 和 billion-context |
+| ~~Session Panel~~（已停用） | ~~在 DSH 原生右侧栏提供会话详情：环境、上下文构成、会话统计、Token 用量、子智能体~~ | 使用 DSH 原生服务 |
+| ~~CS Panel Hider~~（已停用） | ~~隐藏 dsh-claude-style 自带的详情栏、顶部开关及其布局标记~~ | 仅在安装 dsh-claude-style 时有对应效果 |
+| ~~Default Sidebar Tab~~（已停用） | ~~用户打开右侧栏且原生生成 guide 开始页时，将其替换为指定 tab；默认目标为会话详情~~ | 默认目标由本包的 Session Panel 注册 |
 
 ### 1. Context Adapter：统一上下文与压缩账本
 
