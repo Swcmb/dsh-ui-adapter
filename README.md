@@ -2,7 +2,7 @@
 
 **为 DeepSeek Harness（DSH）提供统一的会话与上下文界面增强。**
 
-**@ianwusb/dsh-ui-adapter** 将四个相互配合的 UI 模块整合为一个 DSH 插件包：统一上下文入口、会话详情侧栏、旧详情栏隐藏，以及右侧栏默认标签控制。
+**@swcmb/dsh-ui-adapter** 将四个相互配合的 UI 模块整合为一个 DSH 插件包：统一上下文入口、会话详情侧栏、旧详情栏隐藏，以及右侧栏默认标签控制。
 
 一个包、一个 Cordis 插件入口、一个 client bundle。安装和升级时只需管理这一项。
 
@@ -97,17 +97,17 @@ DSH 为新打开的右侧栏生成原生 guide 开始页。本模块在目标会
 在目标 DSH profile 中执行：
 
 ~~~bash
-dsh plugin --profile <profile> add @ianwusb/dsh-ui-adapter@latest
+dsh plugin --profile <profile> add @swcmb/dsh-ui-adapter@latest
 ~~~
 
 关闭 billion 的重复「上下文」标签。该步骤会修改 billion 自己的配置文件，只设置官方配置键 dsh.contextTab: false：
 
 ~~~bash
 # 先检查将要执行的变更
-node node_modules/@ianwusb/dsh-ui-adapter/scripts/setup.mjs --dry-run
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --dry-run
 
 # 确认后执行
-node node_modules/@ianwusb/dsh-ui-adapter/scripts/setup.mjs
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs
 ~~~
 
 脚本默认读取 ~/.config/billion-context/billion-context.json，并在首次修改前创建备份。配置文件位于其他位置时，可通过环境变量 BILI_CONFIG_FILE 指定。
@@ -115,7 +115,7 @@ node node_modules/@ianwusb/dsh-ui-adapter/scripts/setup.mjs
 此设置只移除 billion 的重复「上下文」标签，不关闭压缩功能、设置页、Web UI 或 /acp 命令。恢复时运行：
 
 ~~~bash
-node node_modules/@ianwusb/dsh-ui-adapter/scripts/setup.mjs --undo
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --undo
 ~~~
 
 完成安装后重启 DSH，使 host 路由与插件入口重新加载。
@@ -174,7 +174,7 @@ defaultTab 可以指向其他插件注册的 tab kind。目标 kind 必须在 DS
 本仓库是一个可安装插件包，而不是四个独立插件的安装集合。
 
 ~~~text
-@ianwusb/dsh-ui-adapter
+@swcmb/dsh-ui-adapter
 │
 ├── Cordis host entry
 │   └── lib/index.js
@@ -192,8 +192,8 @@ defaultTab 可以指向其他插件注册的 tab kind。目标 kind 必须在 DS
 ~~~
 
 - **Host 侧：** lib/index.js 以唯一插件名 dsh-ui-adapter 注册，并聚合四个模块的 apply()。Host 侧声明 webServer 依赖，为账本、会话详情和诊断提供同源路由。
-- **Client 侧：** DSH 将 lib/client.js 作为 classic script 注入。入口只注册一个模块 ID：@ianwusb/dsh-ui-adapter；四个模块在该 factory 内组合执行，并合并各自的 client 注入依赖。
-- **Bundle：** cordis.patch.yml 只有一条 insert，profile 只需注册 @ianwusb/dsh-ui-adapter。
+- **Client 侧：** DSH 将 lib/client.js 作为 classic script 注入。入口只注册一个模块 ID：@swcmb/dsh-ui-adapter；四个模块在该 factory 内组合执行，并合并各自的 client 注入依赖。
+- **Bundle：** cordis.patch.yml 只有一条 insert，profile 只需注册 @swcmb/dsh-ui-adapter。
 
 Client 入口采用内联模块组合，是为了遵循 DSH 的加载方式：classic script 不执行静态 ES module import，且一个 bundle 只激活一个 client module ID。四个模块保留各自的实现文件和测试，统一入口负责加载与生命周期组合。
 

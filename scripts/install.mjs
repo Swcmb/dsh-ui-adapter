@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Registers this package as a DSH bundle in one profile:
-//   1. creates a directory junction  <profile>/node_modules/@ianwusb/dsh-ui-adapter
+//   1. creates a directory junction  <profile>/node_modules/@swcmb/dsh-ui-adapter
 //      pointing at this repository (pnpm's `link:` shape),
 //   2. adds the dependency + the `dsh.profile.bundles` entry.
 //
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const PKG = '@ianwusb/dsh-ui-adapter';
+const PKG = '@swcmb/dsh-ui-adapter';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(`--${name}`);

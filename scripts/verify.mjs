@@ -21,7 +21,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const PKG = '@ianwusb/dsh-ui-adapter';
+const PKG = '@swcmb/dsh-ui-adapter';
 // Task 1 mandates the short name in cordis.patch.yml (id) and lib/index.js
 // (name); this verifier accepts either the short name or the full package name.
 const SHORT_NAME = 'dsh-ui-adapter';
@@ -140,12 +140,12 @@ check('client bundle hides the ad and mounts the switch', () => {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
-  const bundle = descriptors.find((d) => d.id === '@ianwusb/dsh-ui-adapter');
+  const bundle = descriptors.find((d) => d.id === '@swcmb/dsh-ui-adapter');
   if (!bundle) throw new Error('the client bundle did not register its module');
   if (descriptors.length !== 1) throw new Error(`DSH activates one module per bundle, got ${descriptors.length}`);
   const exports = bundle.factory((id) => (id === 'react' ? react : {}));
   const composed = Array.from(sandbox.__DSH_UI_ADAPTER_CLIENT_MODULES__ ?? []);
-  if (!composed.includes('@ianwusb/dsh-ui-adapter') || !composed.includes('@local/dsh-session-panel')) {
+  if (!composed.includes('@swcmb/dsh-ui-adapter') || !composed.includes('@local/dsh-session-panel')) {
     throw new Error(`unified bundle did not compose both modules (got ${composed.join(', ') || 'none'})`);
   }
   const regs = [];

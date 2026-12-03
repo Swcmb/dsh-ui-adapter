@@ -2,4 +2,4 @@
 # dsh-context/cordis.patch.yml and billion-context/dsh.bundle.patch.yml.
 - insert:
     - id: dsh-ui-adapter
-      name: '@ianwusb/dsh-ui-adapter'
+      name: '@swcmb/dsh-ui-adapter'

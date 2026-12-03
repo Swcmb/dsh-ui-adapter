@@ -155,7 +155,7 @@ function loadBridge({ withAd = true, patchUsage = true } = {}) {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
-  const bundle = descriptors.find((d) => d.id === '@ianwusb/dsh-ui-adapter');
+  const bundle = descriptors.find((d) => d.id === '@swcmb/dsh-ui-adapter');
   assert.ok(bundle, 'the bundle must register exactly one module under its own id');
   assert.equal(descriptors.length, 1, 'DSH activates one module per bundle; no extra load() ids');
   const exports = bundle.factory((id) => (id === 'react' ? react : {}));
@@ -219,7 +219,7 @@ test('client bundle loads and declares only slots + locale', () => {
 test('unified script composes only the adapter module (sidebar suite disabled)', () => {
   const { sandbox } = loadBridge();
   assert.deepEqual(Array.from(sandbox.__DSH_UI_ADAPTER_CLIENT_MODULES__), [
-    '@ianwusb/dsh-ui-adapter',
+    '@swcmb/dsh-ui-adapter',
   ]);
 });
 
