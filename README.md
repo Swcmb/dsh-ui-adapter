@@ -1,4 +1,4 @@
-# @swcmb/dsh-ui-adapter
+# dsh-ui-adapter
 
 **A DSH UI integration for [dsh-context](https://github.com/bowenliang123/dsh-context) and [billion-context](https://github.com/ranxianglei/billion-context).**
 
