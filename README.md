@@ -1,306 +1,318 @@
-# DSH UI Adapter
+# @swcmb/dsh-ui-adapter
 
-**为 DeepSeek Harness（DSH）提供统一的会话与上下文界面增强。**
+**A DSH UI integration for [dsh-context](https://github.com/bowenliang123/dsh-context) and [billion-context](https://github.com/ranxianglei/billion-context).**
 
-**@swcmb/dsh-ui-adapter** 将四个相互配合的 UI 模块整合为一个 DSH 插件包：统一上下文入口、会话详情侧栏、旧详情栏隐藏，以及右侧栏默认标签控制。
+This package connects billion-context's session ledger to DSH's context-usage UI, adds an in-context ledger switch, and applies a small set of UI consistency fixes for commonly used DSH plugins.
 
-一个包、一个 Cordis 插件入口、一个 client bundle。安装和升级时只需管理这一项。
+- **Package:** \`@swcmb/dsh-ui-adapter\`
+- **Runtime:** DeepSeek Harness (DSH), Node.js \`>=22.19.0\`
+- **License:** GPL-3.0-or-later
 
-> **⚠️ 2026-11-28 状态：会话详情侧边栏套件已整体停用。** 按用户要求，`Session Panel`、
-> `CS Panel Hider`、`Default Sidebar Tab` 三个模块已在 client / host 两侧全部取消加载，
-> 插件当前**仅保留 Context Adapter**（合标签 / 去广告 / 接账本数据）。下文关于这三个模块
-> 的说明与「四模块」表述均为历史记录，不再反映实际运行时行为。
+[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Configuration](#configuration) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
-[功能概览](#功能) · [安装](#安装) · [配置](#配置) · [架构](#架构) · [验证与排障](#验证与排障)
+## Current scope
 
-## 功能
+The active runtime consists of **Context Adapter** only.
 
-| 模块 | 能力 | 依赖与作用范围 |
+The former Session Panel, CS Panel Hider, and Default Sidebar Tab modules are retained in the repository as historical implementation and test material, but they are filtered out of the client bundle and are not applied by the Host entry. Installing this package does not register a DSH session-details sidebar, hide the dsh-claude-style details panel through the former standalone hider, or replace the native guide tab with a custom sidebar tab.
+
+Some UI adjustments related to dsh-claude-style remain part of the active Context Adapter; those are documented below.
+
+## Features
+
+### 1. billion-context ledger in dsh-context
+
+When dsh-context and billion-context are installed and running, the adapter connects the two plugins.
+
+- **One context entry:** dsh-context remains the context panel. A setup script can disable billion-context's duplicate context tab by setting its supported \`dsh.contextTab\` option to \`false\`.
+- **Ledger switch in the context panel:** the adapter hides dsh-context's recommendation/sponsor card and mounts a compact **压缩账本** switch in that card's place. The switch belongs to the dsh-context overview slot; it is not a floating button and is hidden when that slot is unavailable.
+- **Ledger overview:** the card shows the current ledger connection state, billed token total, cache-read amount and hit rate, session count, model, and whether the current DSH session was matched exactly or by fallback.
+- **Full ledger view:** selecting the card opens billion-context's normal Web UI in an in-page overlay. It opens the matching session when one is available and follows the DSH light/dark theme.
+- **Live refresh:** ledger data is polled every 5 seconds by default. The polling interval is configurable.
+- **Session matching:** matching tries normalized exact IDs, then loose ID matching, then the newest available ledger as a fallback. The UI distinguishes an unavailable ledger from a connected ledger that has no record for the current session.
+
+The adapter replaces only the sponsor-card slot. The rest of dsh-context's panel, including its own statistics and event list, remains owned by dsh-context.
+
+### 2. Token-usage projection
+
+The adapter maps billion-context's session ledger into the DSH session projection consumed by dsh-context's token-usage card.
+
+| DSH projection field | Mapping |
+|---|---|
+| \`uncachedInputTokens\` | \`max(inputTokens - cachedTokens, 0)\` |
+| \`cacheReadTokens\` | \`min(cachedTokens, inputTokens)\` |
+| \`cacheWriteTokens\` | \`0\` |
+| \`outputTokens\` | billion-context \`outputTokens\` |
+
+billion-context does not expose a cache-write token count in the session ledger, so the adapter reports zero for that field. The input total remains lossless: uncached input plus cache-read input equals the ledger's billed input total.
+
+The projection patch is enabled by default. It writes to the current session's DSH \`tokenUsage\` projection with a sequence greater than the existing value, allowing the billion-context ledger to become the data source for dsh-context's usage card. Set \`patchUsage: false\` to disable this takeover while keeping the ledger card available.
+
+### 3. Same-origin ledger proxy
+
+billion-context's local session endpoint does not provide the browser CORS headers required by a DSH page. The Host half therefore registers read-only routes on DSH's own Web server, and the Client half reads the ledger through those same-origin routes.
+
+| Route | Method | Purpose |
 |---|---|---|
-| **Context Adapter**（启用中） | 合并重复的「上下文」标签；用压缩账本卡片替换 dsh-context 的赞助位；将 billion 的 Token 账本接入 dsh-context 统计 | 需要 dsh-context 和 billion-context |
-| ~~Session Panel~~（已停用） | ~~在 DSH 原生右侧栏提供会话详情：环境、上下文构成、会话统计、Token 用量、子智能体~~ | 使用 DSH 原生服务 |
-| ~~CS Panel Hider~~（已停用） | ~~隐藏 dsh-claude-style 自带的详情栏、顶部开关及其布局标记~~ | 仅在安装 dsh-claude-style 时有对应效果 |
-| ~~Default Sidebar Tab~~（已停用） | ~~用户打开右侧栏且原生生成 guide 开始页时，将其替换为指定 tab；默认目标为会话详情~~ | 默认目标由本包的 Session Panel 注册 |
+| \`/__ctx-bili/sessions\` | GET | Read billion-context session ledgers |
+| \`/__ctx-bili/status\` | GET | Report the resolved proxy origin and route hit counters |
+| \`/__ctx-bili/diag\` | POST | Send rate-limited renderer diagnostics to the Host log |
 
-### 1. Context Adapter：统一上下文与压缩账本
+The adapter discovers the running billion-context origin from its published runtime information and the \`proxy-origin\` state file. The default state-file location is \`~/.local/state/billion-context/proxy-origin\`; when \`XDG_STATE_HOME\` is set, it uses \`$XDG_STATE_HOME/billion-context/proxy-origin\`. The configured \`origin\` is a fallback.
 
-同时安装 dsh-context 和 billion-context 时，两个插件都会注册「上下文」入口。本模块使用 billion-context 自带的 dsh.contextTab 配置关闭重复入口，保留 dsh-context 作为唯一上下文面板。
+The proxy is read-only with respect to billion-context. It does not edit billion-context's package, database, ledger, or configuration.
 
-在 dsh-context 原赞助卡片的位置展示「压缩账本」切换卡，实时呈现 billion 账本数据，包括输入/输出用量、缓存命中率、账本数量和模型信息。点击卡片可在 DSH 浮层中打开 billion Web UI，页面主题跟随 DSH。
+### 4. DSH UI consistency adjustments
 
-同时，本模块把 billion 当前会话的账本数据映射到 dsh-context 使用的 tokenUsage 投影：
+The active Client Adapter also applies these targeted presentation adjustments:
 
-| DSH 字段 | 数据映射 |
+| Target | Active behavior |
 |---|---|
-| uncachedInputTokens | inputTokens - cachedTokens |
-| cacheReadTokens | cachedTokens |
-| cacheWriteTokens | 0 |
-| outputTokens | outputTokens |
+| dsh-context | Hide the recommendation card even when the ledger switch cannot mount |
+| dsh-btw | Hide its bottom/global entry buttons and input-area chip |
+| dsh-claude-style | Remove transcript and composer fade bands |
+| dsh-claude-style | Keep its session-details pane at a 290 px width |
+| dsh-claude-style | Restore DSH's native conversation-tab position and appearance; remove the takeover markers and CSS variables used to pin/restyle those tabs |
+| dsh-claude-style | Persist the details panel as closed on page load and close it once when it is already open; users can still open it manually |
+| DSH header | Add spacing between the model selector and context-usage indicator |
 
-billion 账本没有提供 cache-write 数量，因此写入 0；输入总量仍保持无损，缓存命中率按账本可用字段计算。会话匹配支持精确匹配、宽松匹配和最新账本回退，并在界面状态中区分数据源状态与匹配结果。
+The tab restoration uses a MutationObserver because dsh-claude-style can reapply its view-tab markers after resize, focus, or rerender. The adapter removes those markers again so DSH's native tab styling remains in control.
 
-**跨域处理：** billion 账本服务默认不提供浏览器所需的 CORS 响应头。插件由 DSH host 进程提供同源只读代理，client 通过 DSH 页面同源路由读取账本，不要求开启 billion 的 admin relay，也不新增监听端口。
+These are selector-based presentation patches. They do not replace the target plugins' components or change their underlying state.
 
-### 2. Session Panel：原生会话详情侧栏
+## Requirements
 
-注册右侧栏 tab kind：dsh-session-details，提供五个信息区块：
+### Required
 
-| 区块 | 内容与数据来源 |
-|---|---|
-| **环境** | 当前会话工作目录、用户环境，以及可读取到的 Git 仓库、分支和提交信息 |
-| **上下文** | 上下文占用与构成：系统提示、工具、MCP、技能、对话、推理、工具调用/结果、附件和注入内容 |
-| **会话统计** | 回合数、步骤数、首 Token 时间、模型用时、工具用时等 DSH 原生投影 |
-| **Token 用量** | 未缓存输入、缓存读取、缓存写入、输出及费用等原生统计 |
-| **子智能体** | 子智能体目录及运行状态 |
+- **DeepSeek Harness (DSH)** with the Host Cordis plugin API and Client Module Loader.
+- **Node.js 22.19.0 or newer** for the package's Host runtime and scripts.
+- **dsh-context** — supplies the context panel, sponsor-card slot, and token-usage projection consumed by the adapter.
+- **billion-context** — supplies the running compression proxy, session ledger, and Web UI.
 
-面板数据由 host 半读取 DSH 原生会话服务并汇总，经同源路由提供给 client；client 每 **2.5 秒**刷新当前会话数据。上下文构成按消息块和来源类别进行估算，Token 用量与会话统计读取 DSH 投影。
+For the ledger card and token projection to work, billion-context must be running and have a session ledger. A newly created session may not appear in the ledger until it has made a request.
 
-面板提供会话头部开关，并注册到 DSH 原生右侧栏。它不依赖 dsh-claude-style 的详情栏实现。
+### Optional integrations
 
-### 3. CS Panel Hider：隐藏旧详情栏
+- **dsh-claude-style** — enables the related fade, details-pane, and view-tab adjustments.
+- **dsh-btw** — enables the related entry-button and input-chip hiding rules.
 
-当 dsh-claude-style 与本套件的 Session Panel 同时使用时，本模块隐藏 dsh-claude-style 自带的详情栏，避免两个详情面板重复显示。
+The optional UI patches are harmless when their target elements are absent.
 
-处理目标：
+### Package dependencies
 
-- .dsh-claude-details-root：旧详情栏容器。
-- .dsh-claude-session-panel-button：旧详情栏顶部开关。
-- body[data-dsh-claude-session-panel]：旧面板用于调整页面布局的标记。
+The package declares no third-party npm runtime dependencies. DSH provides the Cordis services and browser-side React/runtime APIs used by the plugin.
 
-模块使用 CSS 隐藏并清理自身对应的布局标记，不删除 React 树中的节点，也不改写 dsh-claude-style 的状态。Session Panel 的新详情栏由本套件独立提供。
+The Host half requires DSH's \`webServer\` service. The Client half uses DSH's \`slots\`, \`locale\`, and session services.
 
-### 4. Default Sidebar Tab：控制右侧栏默认页
+## Installation
 
-DSH 为新打开的右侧栏生成原生 guide 开始页。本模块在目标会话出现该页时，调用原生 sidebarRight.openTab()，将它原位替换为配置指定的 tab。
+Choose the profile that actually runs the DSH UI you want to modify. DSH plugin bundles are profile-scoped.
 
-默认目标为 dsh-session-details。也可以指定其他已注册的 tab kind，例如 files、terminal、browser 或 dsh-context。
+### A. Install from the package registry
 
-行为边界：
-
-- 只处理原生生成的 guide tab，不主动打开右侧栏。
-- 不替换用户已经打开的其他 tab。
-- 不直接读写 DSH 的侧栏持久化布局。
-- 目标 tab 尚未注册时有限重试；仍不可用则保留原生开始页。
-- 将 defaultTab 设为 guide，或将 enabled 设为 false，即可停用替换行为。
-
-## 安装
-
-### 环境要求
-
-- DeepSeek Harness（DSH）。
-- Node.js **22.19.0 或更高版本**。
-- 使用 Context Adapter 时，目标 DSH profile 需安装 dsh-context 和 billion-context。
-- 使用 CS Panel Hider 时，需安装 dsh-claude-style。
-
-### 从 npm 安装
-
-在目标 DSH profile 中执行：
+For a regular CLI-managed profile:
 
 ~~~bash
 dsh plugin --profile <profile> add @swcmb/dsh-ui-adapter@latest
 ~~~
 
-关闭 billion 的重复「上下文」标签。该步骤会修改 billion 自己的配置文件，只设置官方配置键 dsh.contextTab: false：
+For example:
 
 ~~~bash
-# 先检查将要执行的变更
-node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --dry-run
+dsh plugin --profile web add @swcmb/dsh-ui-adapter@latest
+~~~
 
-# 确认后执行
+The command forwards the package operation to pnpm. Make sure pnpm is available on PATH. After installation, inspect the composed profile and start or restart it:
+
+~~~bash
+dsh --profile web --dump-config
+dsh --profile web
+~~~
+
+Replace \`web\` with your actual profile name. Bundle membership is loaded at profile startup, so restart an already-running profile after adding the package.
+
+### B. Install a local checkout into a CLI-managed profile
+
+Run from the repository directory:
+
+~~~bash
+git clone https://github.com/Swcmb/dsh-ui-adapter.git
+cd dsh-ui-adapter
+dsh plugin --profile <profile> add .
+~~~
+
+DSH links the local checkout into that profile and reconciles its bundle manifest. Restart the profile after installation.
+
+### C. Install into the Electron-managed Desktop profile
+
+The Electron Desktop installation owns its \`desktop\` profile. The standalone npm DSH CLI does not manage that reserved profile. For this profile, use the installer shipped in this repository.
+
+First clone the repository, then preview the exact profile changes:
+
+~~~powershell
+git clone https://github.com/Swcmb/dsh-ui-adapter.git
+cd dsh-ui-adapter
+
+node scripts/install.mjs --profile "<DSH_HOME>\profiles\desktop" --dry-run
+~~~
+
+After checking the reported target path, apply the installation:
+
+~~~powershell
+node scripts/install.mjs --profile "<DSH_HOME>\profiles\desktop"
+~~~
+
+The script creates a package junction pointing to the checkout, adds the local package dependency, and registers the bundle in the profile manifest. It backs up the profile's package manifest before changing it. It does not modify other plugins.
+
+To remove the local registration with the same installer:
+
+~~~powershell
+node scripts/install.mjs --profile "<DSH_HOME>\profiles\desktop" --undo
+~~~
+
+Review the script output and profile backup before using the undo operation.
+
+### D. Disable billion-context's duplicate context tab
+
+After installing the adapter, run its setup script. It changes only the supported \`dsh.contextTab\` key in billion-context's configuration.
+
+Preview first:
+
+~~~bash
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --dry-run
+~~~
+
+Apply:
+
+~~~bash
 node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs
 ~~~
 
-脚本默认读取 ~/.config/billion-context/billion-context.json，并在首次修改前创建备份。配置文件位于其他位置时，可通过环境变量 BILI_CONFIG_FILE 指定。
+The default configuration path is \`~/.config/billion-context/billion-context.json\`. The script creates a backup before the first write. To use a different path, set \`BILI_CONFIG_FILE\`:
 
-此设置只移除 billion 的重复「上下文」标签，不关闭压缩功能、设置页、Web UI 或 /acp 命令。恢复时运行：
+~~~powershell
+$env:BILI_CONFIG_FILE = "D:\path\to\billion-context.json"
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --dry-run
+node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs
+~~~
+
+To restore the saved configuration:
 
 ~~~bash
 node node_modules/@swcmb/dsh-ui-adapter/scripts/setup.mjs --undo
 ~~~
 
-完成安装后重启 DSH，使 host 路由与插件入口重新加载。
+This option only removes billion-context's duplicate context tab. It does not disable compression, the billion-context Web UI, the ledger, settings, or the \`/acp\` command.
 
-### 从源码安装（开发）
+After installation and setup, restart DSH so the Host route and Client bundle are both loaded.
 
-~~~bash
-git clone https://github.com/Swcmb/dsh-ui-adapter.git
-cd dsh-ui-adapter
+## Configuration
 
-# 先检查 profile 注册变更
-node scripts/install.mjs --profile <profile-dir> --dry-run
+The following values are read from the plugin's DSH configuration object. Defaults are applied when a value is missing or invalid.
 
-# 创建本地链接并注册 bundle
-node scripts/install.mjs --profile <profile-dir>
+| Key | Default | Description |
+|---|---:|---|
+| \`origin\` | \`http://127.0.0.1:18787\` | Fallback billion-context proxy origin. Runtime origin discovery takes precedence. |
+| \`pollMs\` | \`5000\` | Ledger polling interval in milliseconds. Values below 1000 use the default. |
+| \`patchUsage\` | \`true\` | Write billion-context usage into DSH's \`tokenUsage\` projection. |
+| \`switchLabel\` | \`压缩账本\` | Label displayed on the ledger switch and overlay. |
+| \`lang\` | \`zh\` | Language hint retained by the client configuration. The current UI labels are primarily Chinese. |
+
+Example profile patch:
+
+~~~yaml
+- id: dsh-ui-adapter
+  config:
+    origin: http://127.0.0.1:18787
+    pollMs: 5000
+    patchUsage: true
+    switchLabel: 压缩账本
+    lang: zh
 ~~~
 
-安装脚本会在目标 profile 中创建指向当前仓库的目录链接，并更新其 dependencies 与 dsh.profile.bundles。它不会修改其他插件的包文件。
+Place this override in the profile's \`cordis.patch.yml\` after the package is installed. Keep the bundle's inserted row and override its \`config\`; do not add a second bundle registration.
 
-## 配置
+## Runtime behavior and boundaries
 
-以下字段由插件配置对象读取。未设置时采用默认值。
+- The ledger switch is displayed only in the dsh-context recommendation-card slot. There is no floating fallback button.
+- The adapter does not start billion-context. Its proxy and Web UI must already be running.
+- The Host proxy reads the billion-context ledger. It does not write to billion-context.
+- Token-usage projection writes can be disabled with \`patchUsage: false\`.
+- When there is no matching current-session ledger, the card reports the connection and matching state instead of treating an empty ledger as a network failure.
+- The three historical sidebar modules are not loaded. Their source files and tests remain in this repository but are not part of the active runtime bundle.
 
-| 字段 | 默认值 | 作用 |
-|---|---|---|
-| origin | http://127.0.0.1:18787 | billion 代理地址回退值 |
-| pollMs | 5000 | 账本轮询间隔，单位毫秒，最小值为 1000 |
-| patchUsage | true | 是否将 billion 账本写入 DSH 的 tokenUsage 投影 |
-| switchLabel | 压缩账本 | 账本切换卡标题 |
-| defaultTab | dsh-session-details | 右侧栏默认目标 tab kind |
-| enabled | true | 是否启用默认 tab 替换 |
+## Troubleshooting
 
-示例配置对象：
+### The ledger card does not appear
 
-~~~json
-{
-  "origin": "http://127.0.0.1:18787",
-  "pollMs": 5000,
-  "patchUsage": true,
-  "switchLabel": "压缩账本",
-  "defaultTab": "dsh-session-details",
-  "enabled": true
-}
-~~~
+1. Open dsh-context's overview where its recommendation-card slot is rendered.
+2. Confirm dsh-context is installed and active.
+3. Confirm the current version still renders the \`a.lc-recom\` slot targeted by this adapter.
+4. Confirm the adapter Client bundle has loaded and restart DSH after bundle installation.
 
-billion 地址优先读取实例启动时写入的 proxy-origin 文件：
+The switch intentionally stays hidden when the target slot does not exist.
 
-- 默认路径：~/.local/state/billion-context/proxy-origin
-- 设置了 XDG_STATE_HOME 时：$XDG_STATE_HOME/billion-context/proxy-origin
-- 实例文件不可用时，使用配置中的 origin；未配置时回退到默认地址。
+### The card says billion-context is unavailable
 
-defaultTab 可以指向其他插件注册的 tab kind。目标 kind 必须在 DSH 运行时已注册；未注册时插件保留原生 guide 页面。
+1. Confirm the billion-context proxy is running.
+2. Confirm its \`proxy-origin\` file or configured fallback origin points to the active instance.
+3. Check the DSH Host log for route registration and request failures.
+4. A 404 on \`/__ctx-bili/sessions\` usually means the Host route has not been registered by the running DSH process yet; restart DSH. The client also has a fallback to billion-context's \`/__bili/sessions\` relay when that route is missing and the upstream relay is enabled.
 
-## 架构
-
-本仓库是一个可安装插件包，而不是四个独立插件的安装集合。
+Useful route checks from the DSH page origin:
 
 ~~~text
-@swcmb/dsh-ui-adapter
-│
-├── Cordis host entry
-│   └── lib/index.js
-│       ├── host-adapter.mjs
-│       ├── host-session-panel.mjs
-│       ├── host-cs-panel-hider.mjs
-│       └── host-default-sidebar-tab.mjs
-│
-└── DSH client bundle
-    └── lib/client.js
-        ├── client-adapter.js
-        ├── client-session-panel.js
-        ├── client-cs-panel-hider.js
-        └── client-default-sidebar-tab.js
+GET /__ctx-bili/status
+GET /__ctx-bili/sessions
 ~~~
 
-- **Host 侧：** lib/index.js 以唯一插件名 dsh-ui-adapter 注册，并聚合四个模块的 apply()。Host 侧声明 webServer 依赖，为账本、会话详情和诊断提供同源路由。
-- **Client 侧：** DSH 将 lib/client.js 作为 classic script 注入。入口只注册一个模块 ID：@swcmb/dsh-ui-adapter；四个模块在该 factory 内组合执行，并合并各自的 client 注入依赖。
-- **Bundle：** cordis.patch.yml 只有一条 insert，profile 只需注册 @swcmb/dsh-ui-adapter。
+### The ledger is connected but usage is not updated
 
-Client 入口采用内联模块组合，是为了遵循 DSH 的加载方式：classic script 不执行静态 ES module import，且一个 bundle 只激活一个 client module ID。四个模块保留各自的实现文件和测试，统一入口负责加载与生命周期组合。
+The current conversation needs a matching session in billion-context, and the DSH \`sessions\` service must be available to the Client module. Check whether \`patchUsage\` is enabled. The adapter reports projection failures separately from ledger connection failures.
 
-## 文件结构
+### Logs and diagnostics
 
-| 路径 | 用途 |
-|---|---|
-| lib/index.js | 唯一 Host 入口，组合四个模块 |
-| lib/client.js | 唯一 Client 入口，组合四个模块 |
-| lib/host-*.mjs | 四个模块各自的 Host 实现 |
-| lib/client-*.js | 四个模块各自的 Client 实现 |
-| lib/ledger.mjs | billion 账本映射、会话匹配与 URL 逻辑 |
-| lib/proxy.mjs | billion 同源只读代理 |
-| lib/tokens.mjs | 上下文消息块与 Token 估算逻辑 |
-| lib/config.mjs | 默认侧栏 tab 的配置解析 |
-| scripts/setup.mjs | 设置或恢复 billion 的重复标签配置 |
-| scripts/install.mjs | 将源码链接并注册到 DSH profile |
-| scripts/verify.mjs | 对已安装 profile 执行只读检查 |
-| scripts/page-probe.mjs、scripts/cdp-probe.mjs | 页面与 Host 运行时探测 |
-| docs/notes.md | Context Adapter 的设计依据与排障笔记 |
-| project-context/specs/ | 设计、融合与验证记录 |
+The Host half writes \`.host.log\` in the installed plugin directory. It records Host entry, route registration, route hits, and rate-limited Client diagnostics. The renderer console and DSH page diagnostics can help distinguish a missing Client module from a missing ledger record.
 
-## 验证与排障
+## Development
 
-### 本地验证
+Clone the repository and install the package into a test profile using the procedure above.
 
 ~~~bash
-# 完整测试套件
 npm test
-
-# 检查已安装 profile
-node scripts/verify.mjs --profile <profile-dir>
-
-# 可选：进一步调用 DSH CLI 检查配置组合结果
-node scripts/verify.mjs --profile <profile-dir> --compose
 ~~~
 
-verify.mjs 是只读安装检查，不会修改 profile、dsh-context 或 billion-context。它检查 bundle 注册、安装路径、Cordis 声明、Host 路由和 Client 入口等项目。它不能代替运行中 DSH 窗口的界面验证。
+The test suite covers ledger mapping, session matching, proxy routing, token calculations, Client behavior, CSS/DOM integration contracts, configuration parsing, and the historical module contracts.
 
-### 账本未连接或统计未接管
-
-优先检查插件包目录中的 .host.log：
-
-| 日志 | 含义 |
-|---|---|
-| 没有 apply:enter | Host 入口没有加载，检查 profile 与 bundle 注册 |
-| bind:no-webserver | Host 插件没有取得 DSH 的 webServer 服务 |
-| bind:routes-ok | 同源路由注册成功 |
-| route:hit 且状态为 200 | 页面已请求路由并取得账本数据 |
-| 没有 route:hit | 页面没有访问到 Host 路由；检查 DSH 进程是否重启、页面是否重新加载 |
-| client:diag | Client 上报的会话匹配、账本读取和投影接管状态 |
-
-关键路由：
-
-| 路由 | 用途 |
-|---|---|
-| GET /__ctx-bili/sessions | 读取 billion 会话账本 |
-| GET /__ctx-bili/status | 查看账本地址发现状态与路由命中数 |
-| POST /__ctx-bili/diag | 接收账本适配器的 Client 诊断 |
-| GET /__dsh-session-panel?id=SESSION_ID | 读取指定会话的详情数据 |
-| POST /__dsh-session-panel/diag | 写入会话详情与默认 tab 的诊断 |
-| POST /__dsh-cs-panel-hider/diag | 写入旧详情栏隐藏器的诊断 |
-
-Session Panel 与 CS Panel Hider 的 Host 诊断写入仓库根目录的 .diag.log。
-
-**重启规则：** Host 路由在 DSH 进程启动时注册；修改 Host 侧代码或重新安装插件后应重启 DSH。仅刷新页面不会重新执行 Host 的 apply()。
-
-### 页面与进程探测
-
-需要检查运行时状态时，可使用仓库自带探测脚本：
+For a read-only check against an installed profile:
 
 ~~~bash
-# 读取页面注入值、诊断事件与侧栏布局
-node scripts/page-probe.mjs state
-
-# 在 DSH renderer 页面执行表达式
-node scripts/page-probe.mjs eval "<js>"
-
-# 检查 DSH Host 进程
-node scripts/cdp-probe.mjs
+node scripts/verify.mjs --profile <profile-directory>
 ~~~
 
-page-probe.mjs 默认连接 Electron remote debugging 端口 **9333**，可通过 DSH_DEBUG_PORT 覆盖。cdp-probe.mjs 默认连接 Host inspector 端口 **9230**，可通过 DSH_CDP_PORT 覆盖。启动 DSH 时需要启用对应调试端口。
+The verifier checks bundle registration, package resolution, Host route registration, and Client bundle behavior. It does not replace a live DSH renderer check.
 
-## 当前验证状态
+### Relevant source files
 
-截至 2026-11-23，仓库验证记录包含：
-
-| 验证项 | 结果 |
+| Path | Purpose |
 |---|---|
-| Node 测试套件 | **72/72 通过** |
-| 已安装 profile 的只读检查 | **7/7 通过** |
-| 四个模块的 Host / Client 启动 | 已在一次干净启动中分别观察到模块诊断阶段 |
-| Context Adapter 同源路由 | 已实测可用，返回 200/204 |
-| Default Sidebar Tab 的 guide 替换行为 | **尚未完成桌面实机验证**；12 项本地行为测试覆盖替换流程与守卫分支 |
+| \`lib/index.js\` | Active Cordis Host entry |
+| \`lib/host-adapter.mjs\` | Config injection and Host route registration |
+| \`lib/proxy.mjs\` | Read-only same-origin proxy for billion-context |
+| \`lib/ledger.mjs\` | Ledger mapping, session matching, and token calculations |
+| \`lib/client.js\` | Active single-module Client bundle; disabled historical descriptors are filtered here |
+| \`lib/client-adapter.js\` | Active ledger switch, polling, usage projection, and UI patches |
+| \`scripts/install.mjs\` | Installer for an Electron-managed/local profile |
+| \`scripts/setup.mjs\` | Explicit billion-context duplicate-tab setup/undo |
+| \`scripts/verify.mjs\` | Read-only installed-profile verification |
+| \`tests/\` | Automated tests |
 
-最后一项的实机触发条件在验证期间未出现：当前挂载会话没有对应的 guide tab。因此，本项目只将该行为标记为本地测试覆盖，不将其描述为桌面实测通过。完整证据与限制见 [融合验证记录](project-context/specs/2026-11-23-fusion-verification.md)。
+## Related projects and license
 
-## 上游与许可
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — DSH runtime and plugin APIs.
+- [dsh-context](https://github.com/bowenliang123/dsh-context) — context panel and token-usage UI.
+- [billion-context](https://github.com/ranxianglei/billion-context) — compression proxy, ledger, and Web UI.
+- [dsh-claude-style](https://github.com/Nwflower/dsh-claude-style) — optional UI integration target.
+- [dsh-btw](https://github.com) — optional UI integration target.
 
-本项目与以下项目协作：
-
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — DSH 运行时与插件 API。
-- [dsh-context](https://github.com/bowenliang123/dsh-context) — 上下文面板与原赞助位。
-- [billion-context](https://github.com/ranxianglei/billion-context) — 压缩代理与 Token 账本。
-- [dsh-claude-style](https://github.com/Nwflower/dsh-claude-style) — Session Panel 部分算法与文案的来源。
-
-本仓库主体采用 **GPL-3.0-or-later**，完整许可文本见 [COPYING](COPYING)。移植自 dsh-claude-style 的内容保留 MIT 声明，详见 [NOTICES.md](NOTICES.md)。
-
-本插件通过 DSH 插件 API、同源只读路由和受控 CSS 适配上游界面，不修改 dsh-context、billion-context 或 dsh-claude-style 的包文件。安装 Context Adapter 时，setup.mjs 只会按用户显式执行的步骤修改 billion 配置中的 dsh.contextTab 键。
+The project is licensed under [GPL-3.0-or-later](COPYING). Portions adapted from dsh-claude-style retain their original MIT notices; see [NOTICES.md](NOTICES.md).
