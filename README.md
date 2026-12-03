@@ -89,14 +89,14 @@ These are selector-based presentation patches. They do not replace the target pl
 - **dsh-context** — supplies the context panel, sponsor-card slot, and token-usage projection consumed by the adapter.
 - **billion-context** — supplies the running compression proxy, session ledger, and Web UI.
 
-For the ledger card and token projection to work, billion-context must be running and have a session ledger. A newly created session may not appear in the ledger until it has made a request.
+For the ledger card and token projection to work, billion-context must be running and have a session ledger. A newly created session may not appear in the ledger until it has made a request. The current upstream dsh-context package declares Node.js 22.19+ and a DSH compatibility range in its package manifest; check that manifest when pinning an older DSH build.
 
 ### Optional integrations
 
 - **dsh-claude-style** — enables the related fade, details-pane, and view-tab adjustments.
 - **dsh-btw** — enables the related entry-button and input-chip hiding rules.
 
-The optional UI patches are harmless when their target elements are absent.
+The optional UI patches are harmless when their target elements are absent. dsh-claude-style can be installed into the same profile with `dsh plugin --profile <profile> add dsh-claude-style@latest`; its current package manifest declares DSH `>=0.2.2-rc.3`.
 
 ### Package dependencies
 
@@ -110,16 +110,22 @@ Choose the profile that actually runs the DSH UI you want to modify. DSH plugin 
 
 ### A. Install from the package registry
 
-For a regular CLI-managed profile:
+For a regular CLI-managed profile, install the required packages into the same profile. If dsh-context and billion-context are already installed, add only the adapter:
 
 ~~~bash
 dsh plugin --profile <profile> add @swcmb/dsh-ui-adapter@latest
 ~~~
 
+To install all three packages together:
+
+~~~bash
+dsh plugin --profile <profile> add dsh-context@latest billion-context@latest @swcmb/dsh-ui-adapter@latest
+~~~
+
 For example:
 
 ~~~bash
-dsh plugin --profile web add @swcmb/dsh-ui-adapter@latest
+dsh plugin --profile web add dsh-context@latest billion-context@latest @swcmb/dsh-ui-adapter@latest
 ~~~
 
 The command forwards the package operation to pnpm. Make sure pnpm is available on PATH. After installation, inspect the composed profile and start or restart it:
