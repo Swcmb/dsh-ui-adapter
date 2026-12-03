@@ -151,7 +151,13 @@ DSH links the local checkout into that profile and reconciles its bundle manifes
 
 ### C. Install into the Electron-managed Desktop profile
 
-The Electron Desktop installation owns its `desktop` profile. The standalone npm DSH CLI does not manage that reserved profile. For this profile, use the installer shipped in this repository.
+The Electron Desktop installation owns its `desktop` profile. The standalone npm DSH CLI does not manage that reserved profile. If dsh-context or billion-context is missing, install those dependencies through the Desktop installation's bundled CLI or its plugin manager. The bundled CLI is typically at `<DSH_INSTALL>/resources/runtime/cli/bin/dsh.cmd`:
+
+~~~powershell
+& "<DSH_INSTALL>/resources/runtime/cli/bin/dsh.cmd" plugin --profile desktop add dsh-context@latest billion-context@latest
+~~~
+
+For the adapter checkout itself, use the installer shipped in this repository.
 
 First clone the repository, then preview the exact profile changes:
 
@@ -222,7 +228,7 @@ The following values are read from the plugin's DSH configuration object. Defaul
 | `pollMs` | `5000` | Ledger polling interval in milliseconds. Values below 1000 use the default. |
 | `patchUsage` | `true` | Write billion-context usage into DSH's `tokenUsage` projection. |
 | `switchLabel` | `压缩账本` | Label displayed on the ledger switch and overlay. |
-| `lang` | `zh` | Language hint retained by the client configuration. The current UI labels are primarily Chinese. |
+| `lang` | `zh` | Reserved compatibility field. The active renderer currently does not read it, so changing it has no visible effect. |
 
 Example profile patch:
 
@@ -233,7 +239,6 @@ Example profile patch:
     pollMs: 5000
     patchUsage: true
     switchLabel: 压缩账本
-    lang: zh
 ~~~
 
 Place this override in the profile's `cordis.patch.yml` after the package is installed. Keep the bundle's inserted row and override its `config`; do not add a second bundle registration.
